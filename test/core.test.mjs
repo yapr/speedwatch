@@ -78,3 +78,19 @@ test('browser mode makes no PSI calls and reports local metrics without a score'
   assert.equal(report.groups[0].latest.local.lab.lcp,123);
   const weekly=JSON.parse(await readFile(`${dir}/weekly.json`));assert.equal(weekly.groups[0].medianPerformance,null);assert.equal(weekly.groups[0].localMedianLcp,123);
 });
+
+test('private weekly capture coverage distinguishes missing days and capture failures from PSI failures',async()=>{
+  const store=await local();
+  await collect(config,store,{now:new Date('2026-01-01T01:00:00Z'),measure:async()=>{throw new Error('PSI failure');},capture:async()=>Buffer.from('image')});
+  await collect(config,store,{now,measure:async()=>good,capture:async()=>{throw new Error('capture failure');}});
+  const dir=await mkdtemp(join(tmpdir(),'speedwatch-capture-'));
+  await buildReport(config,store,dir,{now});
+  const week=JSON.parse(await readFile(`${dir}/weekly.json`));
+  for(const group of week.groups)assert.deepEqual(group.capture,{recorded:2,successful:1,failed:1,missing:5});
+  assert.match(await readFile(`${dir}/weekly.md`,'utf8'),/撮影記録: 成功 1\/7日・失敗 1日・記録なし 5日/);
+  const publicDir=await mkdtemp(join(tmpdir(),'speedwatch-capture-public-'));
+  await buildReport(config,store,publicDir,{now,publicOnly:true});
+  const publicWeek=JSON.parse(await readFile(`${publicDir}/weekly.json`));
+  for(const group of publicWeek.groups)assert.equal(group.capture,undefined);
+  assert.doesNotMatch(await readFile(`${publicDir}/weekly.md`,'utf8'),/撮影記録/);
+});
