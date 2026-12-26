@@ -34,8 +34,15 @@ export async function buildReport(config,store,dir='output',{publicOnly=false,no
   await writeFile(`${dir}/history.csv`,csv);
   const weekStart = new Date(now); weekStart.setUTCDate(weekStart.getUTCDate()-6);
   const weekly = groups.map(g=>{const samples=g.history.filter(r=>r.day>=day(weekStart)&&r.day<=day(now));const scores=samples.filter(r=>r.psi.status==='ok').map(r=>r.psi.scores.performance).sort((a,b)=>a-b);return {siteId:g.siteId,device:g.device,expected:7,observed:samples.length,successful:scores.length,medianPerformance:median(scores),localSuccessful:samples.filter(r=>r.local?.status==='ok').length,localMedianLcp:median(samples.filter(r=>r.local?.status==='ok'&&Number.isFinite(r.local.lab.lcp)).map(r=>r.local.lab.lcp))};});
+  // Capture coverage is an internal operational check, independent of PSI success.
+  if(!publicOnly)for(const [i,g] of groups.entries()) {
+    const samples=g.history.filter(r=>r.day>=day(weekStart)&&r.day<=day(now));
+    const byDate=new Map(samples.map(r=>[r.day,r]));
+    const recorded=[...byDate.values()];
+    weekly[i].capture={recorded:recorded.length,successful:recorded.filter(r=>r.screenshot.status==='ok').length,failed:recorded.filter(r=>r.screenshot.status!=='ok').length,missing:7-recorded.length};
+  }
   await writeFile(`${dir}/weekly.json`,JSON.stringify({from:day(weekStart),to:day(now),groups:weekly},null,2));
-  await writeFile(`${dir}/weekly.md`,['# SpeedWatch — 7日間',...weekly.map(g=>`- ${g.siteId} / ${g.device}: PageSpeed ${g.successful}/7日、Performance中央値 ${g.medianPerformance??'未取得'} / ローカル ${g.localSuccessful}/7日、LCP中央値 ${g.localMedianLcp??'未取得'} ms`)].join('\n'));
+  await writeFile(`${dir}/weekly.md`,['# SpeedWatch — 7日間',...weekly.map(g=>`- ${g.siteId} / ${g.device}: PageSpeed ${g.successful}/7日、Performance中央値 ${g.medianPerformance??'未取得'} / ローカル ${g.localSuccessful}/7日、LCP中央値 ${g.localMedianLcp??'未取得'} ms${g.capture?` / 撮影記録: 成功 ${g.capture.successful}/7日・失敗 ${g.capture.failed}日・記録なし ${g.capture.missing}日`:''}`)].join('\n'));
   await writeFile(`${dir}/summary.md`,['# SpeedWatch',`Generated: ${report.generatedAt}`,...groups.map(g=>`- ${g.name} / ${g.device}: PageSpeed ${g.latest?.psi.scores?.performance??'unavailable'} / ローカルLCP ${g.latest?.local?.lab?.lcp??'unavailable'} ms${g.stale?' · missing today':''}${g.degraded?' · sustained decline':''}`)].join('\n'));
   await writeFile(`${dir}/index.html`,render(report));return report;
 }
